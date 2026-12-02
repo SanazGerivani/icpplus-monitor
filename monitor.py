@@ -99,6 +99,26 @@ def wait_for(driver, by, value, timeout=20):
     )
 
 
+def diagnose_site_access(log) -> None:
+    """Check GitHub runner network access independently of Chrome/Selenium."""
+    log(f"Testing direct HTTPS access with requests: {BASE_URL}")
+    try:
+        response = requests.get(
+            BASE_URL,
+            timeout=(15, 25),
+            allow_redirects=True,
+            headers={"User-Agent": "Mozilla/5.0 (compatible; ICPPLUSMonitor/1.0)"},
+        )
+        log(f"HTTP probe status: {response.status_code}")
+        log(f"HTTP probe final URL: {response.url}")
+        log(f"HTTP probe content-type: {response.headers.get('content-type', 'unknown')}")
+        log(f"HTTP probe response bytes: {len(response.content)}")
+        preview = " ".join(response.text[:500].split())
+        log(f"HTTP probe body preview: {preview!r}")
+    except requests.RequestException as exc:
+        log(f"HTTP probe failed ({type(exc).__name__}): {exc!r}")
+
+
 def check_appointments(driver, profile: dict, log) -> tuple[bool, str]:
     """
     Return (calendar_step_detected, current_url).
@@ -249,6 +269,7 @@ def run_profile(profile: dict) -> dict:
 
     driver = None
     try:
+        diagnose_site_access(log)
         driver = build_driver()
         possible, url = check_appointments(driver, profile, log)
         return {
