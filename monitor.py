@@ -62,21 +62,26 @@ def human_delay(a: float = 0.4, b: float = 1.0) -> None:
 
 def build_driver() -> webdriver.Chrome:
     options = Options()
+    # Do not wait for every third-party resource; the appointment form can
+    # become usable before analytics/images finish loading.
+    options.page_load_strategy = "eager"
     options.add_argument("--headless=new")
-    options.add_argument("--window-size=1280,900")
+    options.add_argument("--window-size=1920,1080")
     options.add_argument("--lang=es-ES")
     options.add_argument("--no-sandbox")
     options.add_argument("--disable-dev-shm-usage")
+    options.add_argument("--disable-gpu")
+    options.add_argument("--disable-extensions")
     options.add_argument("--disable-blink-features=AutomationControlled")
     options.add_argument(
         "user-agent=Mozilla/5.0 (Windows NT 10.0; Win64; x64) "
         "AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36"
     )
-    options = webdriver.ChromeOptions()
-    options.page_load_strategy = "eager"
-
+    # Selenium Manager (bundled with Selenium 4.21.0) resolves a compatible
+    # ChromeDriver. The workflow intentionally does not install a second driver.
     driver = webdriver.Chrome(options=options)
-    driver.set_page_load_timeout(30)
+    driver.set_page_load_timeout(35)
+    driver.set_script_timeout(30)
     return driver
 
 
@@ -105,13 +110,17 @@ def check_appointments(driver, profile: dict, log) -> tuple[bool, str]:
         profile.get("no_slots_phrases") or DEFAULT_NO_SLOTS_PHRASES
     )
 
-    log("Opening ICPPLUS home page...")
-    driver.get(BASE_URL)
+    log(f"Opening ICPPLUS appointment page: {BASE_URL}")
+    try:
+        driver.get(BASE_URL)
+    except TimeoutException:
+        # With eager loading the page may still be usable despite a slow
+        # remaining resource; continue and explicitly wait for the form.
+        log("Page-load timeout; checking whether the province form is present...")
 
-    WebDriverWait(driver, 30).until(
-        EC.presence_of_element_located((By.ID, "form"))
-    )
-    human_delay(2, 4)
+    log(f"Landing URL: {driver.current_url}")
+    log(f"Landing page title: {driver.title}")
+    human_delay(1, 2)
 
     try:
         wait_and_click(driver, By.XPATH, sel["cookie_accept_xpath"], timeout=5)
@@ -252,7 +261,7 @@ def run_profile(profile: dict) -> dict:
             "logs": logs[-15:],
         }
     except WebDriverException as exc:
-        log(f"Browser/WebDriver error ({type(exc).__name__}): {exc!r}")
+        log(f"Browser/WebDriver error ({type(exc).__name__}): {str(exc) or repr(exc)}")
         return {
             "name": profile["name"],
             "province": profile["province"],
