@@ -1,32 +1,21 @@
 """
-monitor.py
-==========
-
 ICPPLUS appointment monitor for GitHub Actions.
 
-Runs ONCE per execution (the GitHub Actions cron schedule calls this
-repeatedly). For each client profile in data/profiles.json, it:
+Checks the ICPPLUS appointment flow and sends a Telegram alert when the
+calendar step is detected. This is only a heuristic: finding a calendar
+element does NOT prove that an appointment slot is actually available.
 
-  1. Drives a headless Chrome browser through the ICPPLUS "Cita Previa
-     Extranjeria" flow for Barcelona (province -> sin certificado ->
-     procedure -> calendar).
-  2. Decides whether appointment slots seem to be available.
-  3. If available, sends an email with a direct link and updates
-     data/status.json so the dashboard (GitHub Pages) shows an alert.
-
-It does NOT solve CAPTCHAs and does NOT submit any booking form - that part
-is always done manually by you, quickly, after the alert.
+The script does not solve CAPTCHAs, read SMS codes, or submit bookings.
+Those steps must always be completed manually by the user.
 """
 
 import json
 import os
 import random
-import smtplib
-import sys
 import time
 from datetime import datetime, timezone
-from email.mime.text import MIMEText
 
+import requests
 from selenium import webdriver
 from selenium.webdriver.chrome.options import Options
 from selenium.webdriver.common.by import By
@@ -41,9 +30,9 @@ DATA_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), "data")
 PROFILES_FILE = os.path.join(DATA_DIR, "profiles.json")
 STATUS_FILE = os.path.join(DATA_DIR, "status.json")
 
-# Default selectors - the real ICPPLUS site varies slightly by province and
-# changes over time. Override per-profile via "selectors" in profiles.json
-# if a step gets stuck (see README).
+TELEGRAM_BOT_TOKEN = os.environ.get("TELEGRAM_BOT_TOKEN", "").strip()
+TELEGRAM_CHAT_ID = os.environ.get("TELEGRAM_CHAT_ID", "").strip()
+
 DEFAULT_SELECTORS = {
     "cookie_accept_xpath": "//button[contains(text(),'Aceptar')]",
     "province_select_id": "form",
@@ -62,11 +51,9 @@ DEFAULT_NO_SLOTS_PHRASES = [
     "no hay horas disponibles",
 ]
 
-SMTP_HOST = "smtp.gmail.com"
-SMTP_PORT = 587
-SMTP_USER = os.environ.get("GMAIL_EMAIL", "")        # e.g. realtoreelshorts@gmail.com
-SMTP_PASS = os.environ.get("GMAIL_APP_PASSWORD", "")  # 16-char app password
-ALERT_TO = os.environ.get("ALERT_EMAIL_TO", "") or SMTP_USER
+
+def now_utc() -> str:
+    return datetime.now(timezone.utc).isoformat(timespec="seconds")
 
 
 def human_delay(a: float = 0.4, b: float = 1.0) -> None:
@@ -91,28 +78,34 @@ def build_driver() -> webdriver.Chrome:
 
 
 def wait_and_click(driver, by, value, timeout=20):
-    elem = WebDriverWait(driver, timeout).until(EC.element_to_be_clickable((by, value)))
+    elem = WebDriverWait(driver, timeout).until(
+        EC.element_to_be_clickable((by, value))
+    )
     elem.click()
     return elem
 
 
 def wait_for(driver, by, value, timeout=20):
-    return WebDriverWait(driver, timeout).until(EC.presence_of_element_located((by, value)))
+    return WebDriverWait(driver, timeout).until(
+        EC.presence_of_element_located((by, value))
+    )
 
 
 def check_appointments(driver, profile: dict, log) -> tuple[bool, str]:
     """
-    Run through the booking flow for a single profile and return
-    (slots_available, current_url).
+    Return (calendar_step_detected, current_url).
+    A detected calendar is a possible availability signal, not confirmation
+    that a bookable appointment slot exists.
     """
     sel = {**DEFAULT_SELECTORS, **(profile.get("selectors") or {})}
-    no_slots_phrases = profile.get("no_slots_phrases") or DEFAULT_NO_SLOTS_PHRASES
+    no_slots_phrases = (
+        profile.get("no_slots_phrases") or DEFAULT_NO_SLOTS_PHRASES
+    )
 
     log("Opening ICPPLUS home page...")
     driver.get(BASE_URL)
     human_delay(2, 4)
 
-    # Cookie banner (optional)
     try:
         wait_and_click(driver, By.XPATH, sel["cookie_accept_xpath"], timeout=5)
         human_delay()
@@ -152,91 +145,106 @@ def check_appointments(driver, profile: dict, log) -> tuple[bool, str]:
 
     try:
         wait_for(driver, By.ID, sel["calendar_indicator_id"], timeout=8)
-        log("Calendar/slot-selection element found - slots may be available!")
+        log(
+            "Calendar element detected. This may indicate the next step is "
+            "available; manually verify whether actual slots can be selected."
+        )
         return True, driver.current_url
     except TimeoutException:
-        log("No calendar element found either - assuming no slots.")
+        log("Calendar element not found; no possible availability detected.")
         return False, driver.current_url
 
 
-def send_email(subject: str, body: str) -> None:
-    if not SMTP_USER or not SMTP_PASS or not ALERT_TO:
-        print("Email not configured - skipping notification.")
-        return
-    try:
-        msg = MIMEText(body, "plain", "utf-8")
-        msg["Subject"] = subject
-        msg["From"] = SMTP_USER
-        msg["To"] = ALERT_TO
+def send_telegram(message: str) -> bool:
+    if not TELEGRAM_BOT_TOKEN or not TELEGRAM_CHAT_ID:
+        print("Telegram is not configured; notification skipped.")
+        return False
 
-        with smtplib.SMTP(SMTP_HOST, SMTP_PORT, timeout=30) as server:
-            server.starttls()
-            server.login(SMTP_USER, SMTP_PASS)
-            server.sendmail(SMTP_USER, [ALERT_TO], msg.as_string())
-    except Exception as e:
-        print(f"Email send error: {e}")
+    api_url = (
+        f"https://api.telegram.org/bot{TELEGRAM_BOT_TOKEN}/sendMessage"
+    )
+    try:
+        response = requests.post(
+            api_url,
+            json={
+                "chat_id": TELEGRAM_CHAT_ID,
+                "text": message,
+                "disable_web_page_preview": True,
+            },
+            timeout=30,
+        )
+        response.raise_for_status()
+        result = response.json()
+        if not result.get("ok"):
+            print(f"Telegram API returned an error: {result}")
+            return False
+        print("Telegram notification sent successfully.")
+        return True
+    except requests.RequestException as exc:
+        print(f"Telegram send error: {exc}")
+        return False
 
 
 def load_profiles() -> list:
-    with open(PROFILES_FILE, "r", encoding="utf-8") as f:
-        return json.load(f)
+    with open(PROFILES_FILE, "r", encoding="utf-8") as file:
+        return json.load(file)
 
 
 def load_status() -> dict:
     if not os.path.exists(STATUS_FILE):
         return {"profiles": {}, "last_run": None}
-    with open(STATUS_FILE, "r", encoding="utf-8") as f:
-        return json.load(f)
+    with open(STATUS_FILE, "r", encoding="utf-8") as file:
+        return json.load(file)
 
 
 def save_status(status: dict) -> None:
-    with open(STATUS_FILE, "w", encoding="utf-8") as f:
-        json.dump(status, f, indent=2, ensure_ascii=False)
+    os.makedirs(DATA_DIR, exist_ok=True)
+    with open(STATUS_FILE, "w", encoding="utf-8") as file:
+        json.dump(status, file, indent=2, ensure_ascii=False)
 
 
 def run_profile(profile: dict) -> dict:
-    """Run one check cycle for one profile, return its status dict."""
     logs = []
 
-    def log(msg):
-        ts = datetime.now(timezone.utc).strftime("%H:%M:%S")
-        line = f"[{ts}] {msg}"
+    def log(message):
+        timestamp = datetime.now(timezone.utc).strftime("%H:%M:%S")
+        line = f"[{timestamp}] {message}"
         logs.append(line)
         print(f"[{profile['name']}] {line}")
 
     driver = None
     try:
         driver = build_driver()
-        available, url = check_appointments(driver, profile, log)
+        possible, url = check_appointments(driver, profile, log)
         return {
             "name": profile["name"],
             "province": profile["province"],
             "procedure_name": profile["procedure_name"],
-            "status": "available" if available else "unavailable",
+            "status": "available" if possible else "unavailable",
             "url": url,
-            "last_check": datetime.now(timezone.utc).isoformat(timespec="seconds"),
+            "last_check": now_utc(),
             "logs": logs[-15:],
         }
-    except WebDriverException as e:
-        log(f"Browser/WebDriver error: {e}")
+    except WebDriverException as exc:
+        log(f"Browser/WebDriver error: {exc}")
         return {
             "name": profile["name"],
             "province": profile["province"],
             "procedure_name": profile["procedure_name"],
             "status": "error",
             "url": None,
-            "last_check": datetime.now(timezone.utc).isoformat(timespec="seconds"),
+            "last_check": now_utc(),
             "logs": logs[-15:],
         }
-    except Exception as e:
-        log(f"Unexpected error: {e}")
+    except Exception as exc:
+        log(f"Unexpected error: {exc}")
         return {
             "name": profile["name"],
             "province": profile["province"],
             "procedure_name": profile["procedure_name"],
             "status": "error",
             "url": None,
-            "last_check": datetime.now(timezone.utc).isoformat(timespec="seconds"),
+            "last_check": now_utc(),
             "logs": logs[-15:],
         }
     finally:
@@ -253,47 +261,49 @@ def main():
     status.setdefault("profiles", {})
 
     if not profiles:
-        print("No profiles configured in data/profiles.json - nothing to do.")
-        status["last_run"] = datetime.now(timezone.utc).isoformat(timespec="seconds")
+        print("No profiles configured in data/profiles.json.")
+        status["last_run"] = now_utc()
         save_status(status)
         return
 
-    any_available = False
+    if not TELEGRAM_BOT_TOKEN or not TELEGRAM_CHAT_ID:
+        print(
+            "WARNING: Telegram secrets are missing. "
+            "The monitor can run, but alerts cannot be sent."
+        )
 
     for profile in profiles:
         if not profile.get("enabled", True):
-            print(f"Skipping disabled profile: {profile['name']}")
+            print(f"Skipping disabled profile: {profile.get('name', profile['id'])}")
             continue
 
         print(f"=== Checking profile: {profile['name']} ===")
+        previous = status["profiles"].get(profile["id"], {})
+        previous_status = previous.get("status")
         result = run_profile(profile)
         status["profiles"][profile["id"]] = result
 
-        if result["status"] == "available":
-            any_available = True
-            subject = f"🔔 ICPPLUS slot may be available: {result['name']}"
-            body = (
-                f"SLOT MAY BE AVAILABLE\n\n"
-                f"Client: {result['name']}\n"
+        # Send one alert when the monitor first detects a possible slot,
+        # or when the status changes back to possible after being unavailable.
+        if result["status"] == "available" and previous_status != "available":
+            message = (
+                "🔔 ICPPLUS: possible appointment availability\n\n"
+                f"Profile: {result['name']}\n"
                 f"Province: {result['province']}\n"
                 f"Procedure: {result['procedure_name']}\n\n"
-                f"Link: {result['url']}\n\n"
-                f"Open this link, redo province/procedure selection if "
-                f"needed, use Autofill (Tampermonkey), solve CAPTCHA + SMS, "
-                f"and submit FAST - slots disappear in seconds!"
+                f"Open ICPPLUS and manually verify the calendar:\n{result['url']}\n\n"
+                "This is an automated indication only, not confirmation "
+                "of a bookable slot. Complete any CAPTCHA, SMS verification, "
+                "and booking steps yourself. No booking was submitted."
             )
-            send_email(subject, body)
+            send_telegram(message)
 
-        # Small pause between profiles to avoid hammering the site back-to-back
         human_delay(1.5, 3)
 
-    status["last_run"] = datetime.now(timezone.utc).isoformat(timespec="seconds")
+    status["last_run"] = now_utc()
     save_status(status)
 
-    if any_available:
-        print("\n*** AT LEAST ONE PROFILE HAS POSSIBLE SLOTS ***")
-    else:
-        print("\nNo slots found in this run.")
+    print("\nMonitor run finished.")
 
 
 if __name__ == "__main__":
