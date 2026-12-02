@@ -113,8 +113,34 @@ def check_appointments(driver, profile: dict, log) -> tuple[bool, str]:
         pass
 
     log(f"Selecting province '{profile['province']}'...")
-    province_select = Select(wait_for(driver, By.ID, sel["province_select_id"]))
+
+try:
+    province_element = wait_for(
+        driver, By.ID, sel["province_select_id"], timeout=20
+    )
+
+    province_select = Select(province_element)
+
+    options = [
+        option.text.strip()
+        for option in province_select.options
+    ]
+
+    log(f"Province dropdown options: {options}")
+    log(f"Current URL: {driver.current_url}")
+
     province_select.select_by_visible_text(profile["province"])
+
+    log("Province selected successfully.")
+
+except Exception as e:
+    log(f"PROVINCE ERROR TYPE: {type(e).__name__}")
+    log(f"PROVINCE ERROR DETAILS: {repr(e)}")
+    log(f"Current URL: {driver.current_url}")
+
+    driver.save_screenshot("province-error.png")
+
+    raise
     human_delay()
     wait_and_click(driver, By.ID, sel["province_submit_id"])
     human_delay(2, 4)
