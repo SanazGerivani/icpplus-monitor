@@ -72,8 +72,11 @@ def build_driver() -> webdriver.Chrome:
         "user-agent=Mozilla/5.0 (Windows NT 10.0; Win64; x64) "
         "AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36"
     )
+    options = webdriver.ChromeOptions()
+    options.page_load_strategy = "eager"
+
     driver = webdriver.Chrome(options=options)
-    driver.set_page_load_timeout(60)
+    driver.set_page_load_timeout(30)
     return driver
 
 
@@ -104,6 +107,10 @@ def check_appointments(driver, profile: dict, log) -> tuple[bool, str]:
 
     log("Opening ICPPLUS home page...")
     driver.get(BASE_URL)
+
+    WebDriverWait(driver, 30).until(
+        EC.presence_of_element_located((By.ID, "form"))
+    )
     human_delay(2, 4)
 
     try:
