@@ -32,18 +32,12 @@
       "procedure_name": "POLICÍA-TOMA DE HUELLAS (EXPEDICIÓN DE TARJETA) INICIAL, RENOVACIÓN, DUPLICADO Y LEY 14/2013",
       "status": "error",
       "url": null,
-      "last_check": "2026-12-02T10:53:04+00:00",
+      "last_check": "2026-12-02T10:57:32+00:00",
       "logs": [
-        "[10:52:26] Opening ICPPLUS home page...",
-        "[10:52:38] Selecting province 'Barcelona'...",
-        "[10:53:04] Province selection failed (TimeoutException): TimeoutException()",
-        "[10:53:04] Current URL: https://mptmd.sede.gob.es/pagina?id=Extranjeria-cita-previa-extranjeria",
-        "[10:53:04] Page title: Sede Electrónica del Ministerio de Política Territorial y Memoria Democrática - Página",
-        "[10:53:04] Page text preview: 'Ir al contenido\\n10:53:03 - 02/12/2026\\nIniciar sesión\\nCastellano\\nCastellano\\nInglés\\nCatalán\\nGallego\\nValenciano\\nInicio\\nInicio\\nProcedimientos\\nAutorizaciones Administrativas\\nCooperación Transfronteriza y Territorial\\nEntidades Locales\\nMemoria Democrática\\nSubvenciones\\nAccesibilidad Web\\nQuejas y sugerencias\\nArchivo central\\nRecursos, reclamaciones y peticiones\\nProtección de datos\\nJustiprecios\\nExtranjería\\nDerecho de reunión y manifestación\\nOtros Trabajo e Inmigración\\nSanciones Administrativas\\nTasas\\nAtención al Ciudadano Ministerio de Política Territorial y Memoria Democrática\\nDesconcentración del sector público institucional estatal\\nConsejo Superior de Fundaciones\\nProcedimientos\\nServicios\\nConsulta de Unidades y Oficinas en DIR3\\nOficinas de Registro Cl@ve\\nRegistro Electrónico General\\nOficina de Registro\\nCita previa en las Oficinas de Asistencia en Materia de Registros\\nValidación de certificados y firma\\nServicios\\nSobre la sede\\n¿Qué es la sede?\\nFecha y hora oficiales\\nCalendario de días inhábiles\\nNormativa\\nSobre la sede\\nAyuda\\nPreguntas frecuentes\\nRequisitos técnicos\\nContacto\\nAyuda\\nÁrea privada\\nÁrea privada\\nCita previa de extranjería\\nCita previa de extranjería\\nTÍTULO DEL PROCEDIMIENTO:\\nCita previ'",
-        "[10:53:04] Saved diagnostic screenshot: province-error.png",
-        "[10:53:04] Browser/WebDriver error (TimeoutException): TimeoutException()"
+        "[10:56:32] Opening ICPPLUS home page...",
+        "[10:57:32] Browser/WebDriver error (TimeoutException): TimeoutException()"
       ]
     }
   },
-  "last_run": "2026-12-02T10:53:07+00:00"
+  "last_run": "2026-12-02T10:57:33+00:00"
 }
