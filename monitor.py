@@ -113,37 +113,30 @@ def check_appointments(driver, profile: dict, log) -> tuple[bool, str]:
         pass
 
     log(f"Selecting province '{profile['province']}'...")
-
-try:
-    province_element = wait_for(
-        driver, By.ID, sel["province_select_id"], timeout=20
-    )
-
-    province_select = Select(province_element)
-
-    options = [
-        option.text.strip()
-        for option in province_select.options
-    ]
-
-    log(f"Province dropdown options: {options}")
-    log(f"Current URL: {driver.current_url}")
-
-    province_select.select_by_visible_text(profile["province"])
-
-    log("Province selected successfully.")
-
-except Exception as e:
-    log(f"PROVINCE ERROR TYPE: {type(e).__name__}")
-    log(f"PROVINCE ERROR DETAILS: {repr(e)}")
-    log(f"Current URL: {driver.current_url}")
-
-    driver.save_screenshot("province-error.png")
-
-    raise
-    human_delay()
-    wait_and_click(driver, By.ID, sel["province_submit_id"])
-    human_delay(2, 4)
+    try:
+        province_element = wait_for(
+            driver, By.ID, sel["province_select_id"], timeout=25
+        )
+        province_select = Select(province_element)
+        options = [option.text.strip() for option in province_select.options]
+        log(f"Province dropdown found; {len(options)} options loaded.")
+        log(f"Barcelona option present: {'Barcelona' in options}")
+        province_select.select_by_visible_text(profile["province"])
+        human_delay()
+        wait_and_click(driver, By.ID, sel["province_submit_id"], timeout=20)
+        human_delay(2, 4)
+        log("Province selected and submitted successfully.")
+    except Exception as exc:
+        log(f"Province selection failed ({type(exc).__name__}): {exc!r}")
+        log(f"Current URL: {driver.current_url}")
+        try:
+            log(f"Page title: {driver.title}")
+            log(f"Page text preview: {driver.find_element(By.TAG_NAME, 'body').text[:1200]!r}")
+            driver.save_screenshot("province-error.png")
+            log("Saved diagnostic screenshot: province-error.png")
+        except Exception as diagnostic_exc:
+            log(f"Could not collect page diagnostics: {diagnostic_exc!r}")
+        raise
 
     log("Choosing 'sin certificado digital'...")
     wait_and_click(driver, By.XPATH, sel["no_cert_link_xpath"])
@@ -252,7 +245,7 @@ def run_profile(profile: dict) -> dict:
             "logs": logs[-15:],
         }
     except WebDriverException as exc:
-        log(f"Browser/WebDriver error: {exc}")
+        log(f"Browser/WebDriver error ({type(exc).__name__}): {exc!r}")
         return {
             "name": profile["name"],
             "province": profile["province"],
@@ -263,7 +256,7 @@ def run_profile(profile: dict) -> dict:
             "logs": logs[-15:],
         }
     except Exception as exc:
-        log(f"Unexpected error: {exc}")
+        log(f"Unexpected error ({type(exc).__name__}): {exc!r}")
         return {
             "name": profile["name"],
             "province": profile["province"],
